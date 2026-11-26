@@ -1,0 +1,22 @@
+# No credential is stored here: everything comes from environment variables.
+hf_models:
+  target: local
+  outputs:
+    local:
+      type: duckdb
+      path: data/hf_models.duckdb
+      threads: 4
+
+    onyxia:
+      type: duckdb
+      path: data/hf_models.duckdb
+      threads: 4
+      extensions: [httpfs]
+      secrets:
+        - type: s3
+          key_id: "{{ env_var('AWS_ACCESS_KEY_ID') }}"
+          secret: "{{ env_var('AWS_SECRET_ACCESS_KEY') }}"
+          session_token: "{{ env_var('AWS_SESSION_TOKEN', '') }}"
+          endpoint: "{{ env_var('AWS_S3_ENDPOINT') }}"
+          region: us-east-1
+          url_style: path

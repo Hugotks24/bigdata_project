@@ -1,0 +1,35 @@
+version: 2
+
+seeds:
+  - name: license_categories
+    description: Our classification of the licence tags (a judgement call, to be justified in the report).
+    columns:
+      - name: license
+        data_tests: [unique, not_null]
+
+models:
+  - name: model_licenses
+    columns:
+      - name: license
+        description: A tag missing from the seed fails the build, so that it gets classified.
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('license_categories')
+                field: license
+
+  - name: stg_models
+    columns:
+      - name: id
+        data_tests: [unique, not_null]
+      - name: downloads_30d
+        data_tests: [not_null]
+      - name: created_at
+        data_tests: [not_null]
+      - name: license_category
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [permissive, copyleft, custom, use_restricted, non_commercial, missing]

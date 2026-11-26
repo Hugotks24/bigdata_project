@@ -1,0 +1,15 @@
+# Raw snapshot: kept in S3, not redistributed in Git (no explicit licence for the metadata)
+data/
+
+# Secrets
+*.env
+.env*
+
+# dbt
+target/
+logs/
+.user.yml
+
+# Python
+__pycache__/
+.venv/

@@ -121,7 +121,9 @@ def duckdb_count(con, fmt, path):
 
 def spark_count(spark, categories, fmt, path):
     if fmt == "json":
-        models = spark.read.schema(SCHEMA).option("multiLine", True).json(path)
+        # Folder + file-name filter: given a glob, Spark first looks it up as a folder and logs a stack trace.
+        folder, pattern = path.rsplit("/", 1)
+        models = spark.read.schema(SCHEMA).option("multiLine", True).option("pathGlobFilter", pattern).json(folder)
     else:
         models = spark.read.parquet(path).select("id", "tags")
     licences = (
@@ -178,7 +180,8 @@ def main():
     bucket = os.environ.get("LAB_BUCKET_NAME") or os.environ.get("KUBERNETES_NAMESPACE")
     if not bucket:
         sys.exit("Missing bucket: run on Onyxia, or set LAB_BUCKET_NAME.")
-    print(f"namespace/bucket {bucket}, run at {dt.datetime.now(dt.UTC):%Y-%m-%d %H:%M:%S} UTC")
+    started = dt.datetime.now(dt.UTC)
+    print(f"namespace/bucket {bucket}, run at {started:%Y-%m-%d %H:%M:%S} UTC")
 
     s3 = s3_client()
     bronze = objects(s3, bucket, "hf-models/bronze/")
@@ -244,12 +247,18 @@ def main():
         if result != {k: v * factor for k, v in reference.items()}:
             problems.append(f"{scale} {fmt}: counts are not {factor} x the x1 JSON counts")
 
+    # Everything the evidence screenshot needs, in one block.
+    print(f"\n=== benchmark, namespace {bucket}: {started:%Y-%m-%d %H:%M:%S} -> "
+          f"{dt.datetime.now(dt.UTC):%H:%M:%S} UTC, snapshot {date}, {args.repeats} runs each ===")
+    print(f"service: {env['cpu_limit']} CPU, {env['memory_limit_gib']} GiB RAM | DuckDB {env['duckdb']}: "
+          f"{env['duckdb_threads']} threads, {env['duckdb_memory_limit']} | Spark {env['spark']}: "
+          f"{env['spark_master']}, driver memory {env['spark_driver_memory']}")
     print(f"\n{'scale':<6}{'format':<9}{'files':>6}{'size MB':>10}{'models':>9}"
           f"{'DuckDB s: median [min-max]':>30}{'Spark s: median [min-max]':>30}")
     for r in rows:
         print(f"{r['scale']:<6}{r['format']:<9}{r['files']:>6}{r['bytes'] / 1e6:>10.2f}{r['models']:>9}"
               f"{summary(r['duckdb_s']):>30}{summary(r['spark_s']):>30}")
-    print(f"\nSpark session start-up: {spark_startup:.2f} s (not included above). {args.repeats} runs each.")
+    print(f"\nSpark session start-up: {spark_startup:.2f} s (not included above).")
 
     RESULTS.parent.mkdir(exist_ok=True)
     RESULTS.write_text(json.dumps({"environment": env, "measurements": rows}, indent=2), encoding="utf-8")

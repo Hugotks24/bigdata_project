@@ -43,6 +43,21 @@ def locations(target):
     return f"{root}/bronze", f"{root}/gold/gold_license_overview.parquet"
 
 
+def s3_settings():
+    """Same S3 access as ingest.py and the dbt profile: endpoint from the environment, path-style URLs.
+
+    Without path-style URLs, Spark calls https://<bucket>.<endpoint>/, a host name
+    that the platform's TLS certificate does not cover.
+    """
+    endpoint = os.environ.get("S3_ENDPOINT_URL") or os.environ.get("AWS_ENDPOINT_URL")
+    if not endpoint and os.environ.get("AWS_S3_ENDPOINT"):
+        endpoint = f"https://{os.environ['AWS_S3_ENDPOINT']}"
+    settings = {"spark.hadoop.fs.s3a.path.style.access": "true"}
+    if endpoint:
+        settings["spark.hadoop.fs.s3a.endpoint"] = endpoint
+    return settings
+
+
 def recount(spark, bronze):
     """Count the models per licence category from the latest bronze snapshot."""
     pages = (
@@ -99,7 +114,11 @@ def main():
     args = parser.parse_args()
 
     bronze, gold_path = locations(args.target)
-    spark = SparkSession.builder.appName("verify-licence-overview").getOrCreate()
+    builder = SparkSession.builder.appName("verify-licence-overview")
+    if args.target == "onyxia":
+        for key, value in s3_settings().items():
+            builder = builder.config(key, value)
+    spark = builder.getOrCreate()
     spark.sparkContext.setLogLevel("WARN")
 
     print(f"run at {dt.datetime.now(dt.UTC):%Y-%m-%d %H:%M:%S} UTC, Spark {spark.version}")

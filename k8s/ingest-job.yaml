@@ -26,12 +26,15 @@ spec:
                 name: hf-s3-config # AWS_ENDPOINT_URL, AWS_DEFAULT_REGION, LAB_BUCKET_NAME
             - secretRef:
                 name: hf-s3-credentials # AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, AWS_SESSION_TOKEN
+          # The namespace quota (onyxia-quota) requires CPU and memory limits on every container,
+          # and the VS Code service already uses most of its limits.memory (4Gi).
           resources:
             requests:
               cpu: 100m
-              memory: 256Mi
+              memory: 128Mi
             limits:
-              memory: 512Mi
+              cpu: 500m
+              memory: 256Mi
           volumeMounts:
             # subPath mounts the file itself. Mounted as a folder, a ConfigMap exposes symlinks:
             # Path(__file__).resolve() would then lead inside the read-only volume, where

@@ -1,0 +1,51 @@
+# Ingestion inside the cluster: runs src/ingest.py and uploads the snapshot to the bronze layer.
+# Started by k8s/run-ingest.sh, which first creates the ConfigMaps and the Secret read below
+# (none of them is committed: the Secret holds the temporary S3 credentials of the service).
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: hf-ingest
+  labels:
+    app: hf-models
+spec:
+  backoffLimit: 1
+  ttlSecondsAfterFinished: 86400 # logs kept one day, then the Job is deleted
+  template:
+    metadata:
+      labels:
+        app: hf-models
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: ingest
+          image: ghcr.io/astral-sh/uv:0.13.10-python3.13-trixie-slim
+          # uv installs the dependencies declared at the top of the script (boto3).
+          command: ["uv", "run", "/app/src/ingest.py"]
+          envFrom:
+            - configMapRef:
+                name: hf-s3-config # AWS_ENDPOINT_URL, AWS_DEFAULT_REGION, LAB_BUCKET_NAME
+            - secretRef:
+                name: hf-s3-credentials # AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, AWS_SESSION_TOKEN
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              memory: 512Mi
+          volumeMounts:
+            # subPath mounts the file itself. Mounted as a folder, a ConfigMap exposes symlinks:
+            # Path(__file__).resolve() would then lead inside the read-only volume, where
+            # ingest.py would fail to create data/raw/.
+            - name: script
+              mountPath: /app/src/ingest.py
+              subPath: ingest.py
+              readOnly: true
+            # ingest.py writes to data/raw/ next to its parent folder: /app/data/raw, a writable scratch volume.
+            - name: scratch
+              mountPath: /app/data
+      volumes:
+        - name: script
+          configMap:
+            name: hf-ingest-script
+        - name: scratch
+          emptyDir: {}

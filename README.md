@@ -3,6 +3,7 @@
 ## Auteurs
 - TSANG Hugo
 - THOUMYRE Axel
+- GOURHANT Cédric
 
 ING5 APP Data/IA, groupe 2
 

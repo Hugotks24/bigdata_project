@@ -4,6 +4,10 @@ Same aggregate everywhere: models per licence category (strictest licence, "miss
 when none). Every dataset is read from S3. The copies live under hf-models/benchmark/,
 outside the bronze prefix that dbt reads, so the pipeline never sees them.
 
+The engines run one after the other, never together: all DuckDB runs first, then
+DuckDB is closed and Spark started. They do not compete for CPU, and the peak
+memory stays within a small service.
+
 Run on Onyxia, from the repository root:
     pip install duckdb==2.0.1 boto3      # once per service
     python src/benchmark.py              # options: --repeats N (default 5), --rebuild
@@ -14,6 +18,7 @@ import csv
 import datetime as dt
 import json
 import os
+import resource
 import statistics
 import sys
 import time
@@ -112,6 +117,7 @@ def prepare(s3, con, bucket, date, rebuild):
         "copy (select s.* replace (s.id || '#' || t.n as id, s._id || '#' || t.n as _id) "
         f"from snapshot as s, range({COPIES}) as t(n)) to '{root}/x100/models.parquet' (format parquet)"
     )
+    con.execute("drop table snapshot")
 
 
 def duckdb_count(con, fmt, path):
@@ -141,13 +147,14 @@ def spark_count(spark, categories, fmt, path):
     return {r["category"]: r["count"] for r in counts.collect()}
 
 
-def measure(run, repeats):
-    """Run `repeats` times; return (seconds of each run, result of the last run)."""
+def measure(label, run, repeats):
+    """Run `repeats` times, printing each time; return (seconds of each run, result of the last run)."""
     seconds = []
-    for _ in range(repeats):
+    for i in range(1, repeats + 1):
         start = time.perf_counter()
         result = run()
         seconds.append(time.perf_counter() - start)
+        print(f"  {label}, run {i}/{repeats}: {seconds[-1]:.2f} s", flush=True)
     return seconds, result
 
 
@@ -167,6 +174,18 @@ def resources():
     }
 
 
+def peak_rss_mb(pid=None):
+    """Peak resident memory (MB) of this process, or of another one by pid (Linux)."""
+    if pid is None:
+        return round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024)
+    try:
+        for line in Path(f"/proc/{pid}/status").read_text().splitlines():
+            if line.startswith("VmHWM:"):
+                return round(int(line.split()[1]) / 1024)
+    except OSError:
+        return None
+
+
 def summary(seconds):
     return f"{statistics.median(seconds):7.2f} [{min(seconds):.2f}-{max(seconds):.2f}]"
 
@@ -175,6 +194,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--repeats", type=int, default=5)
     parser.add_argument("--rebuild", action="store_true", help="recreate the benchmark copies")
+    parser.add_argument("--spark-memory", help="spark.driver.memory, e.g. 768m (default: Spark's own, 1g)")
     args = parser.parse_args()
 
     bucket = os.environ.get("LAB_BUCKET_NAME") or os.environ.get("KUBERNETES_NAMESPACE")
@@ -186,66 +206,81 @@ def main():
     s3 = s3_client()
     bronze = objects(s3, bucket, "hf-models/bronze/")
     date = max(key.split("ingest_date=")[1].split("/")[0] for key in bronze)
-
-    con = duckdb_connection()
-    prepare(s3, con, bucket, date, args.rebuild)
-
-    with SEED.open(encoding="utf-8", newline="") as file:
-        seed = [(r["license"], r["category"], int(r["restrictiveness"])) for r in csv.DictReader(file)]
-    con.execute("create table seed (license varchar, category varchar, restrictiveness integer)")
-    con.executemany("insert into seed values (?, ?, ?)", seed)
-
-    start = time.perf_counter()
-    builder = SparkSession.builder.appName("benchmark")
-    for key, value in s3_settings().items():
-        builder = builder.config(key, value)
-    spark = builder.getOrCreate()
-    spark_startup = time.perf_counter() - start
-    spark.sparkContext.setLogLevel("WARN")
-    categories = spark.createDataFrame(seed, "license string, category string, restrictiveness int")
-
-    env = {
-        **resources(),
-        "duckdb": duckdb.__version__,
-        "duckdb_threads": con.execute("select current_setting('threads')").fetchone()[0],
-        "duckdb_memory_limit": con.execute("select current_setting('memory_limit')").fetchone()[0],
-        "spark": spark.version,
-        "spark_master": spark.sparkContext.master,
-        "spark_parallelism": spark.sparkContext.defaultParallelism,
-        "spark_driver_memory": spark.conf.get("spark.driver.memory", "default (1g)"),
-        "spark_startup_s": round(spark_startup, 2),
-        "snapshot": date,
-        "repeats": args.repeats,
-    }
-    print("resources:", json.dumps(env))
-
     datasets = [  # (scale, format, S3 key prefix used for the size, path read by both engines)
         ("x1", "json", f"hf-models/bronze/ingest_date={date}/page_", f"hf-models/bronze/ingest_date={date}/page_*.json"),
         ("x1", "parquet", f"{BENCH}/x1/models.parquet", f"{BENCH}/x1/models.parquet"),
         ("x100", "json", f"{BENCH}/x100/json/", f"{BENCH}/x100/json/*.json"),
         ("x100", "parquet", f"{BENCH}/x100/models.parquet", f"{BENCH}/x100/models.parquet"),
     ]
-    rows, counts, problems = [], {}, []
-    for scale, fmt, prefix, path in datasets:
-        files = objects(s3, bucket, prefix)
-        print(f"measuring {scale} {fmt} ({len(files)} files) ...", flush=True)
-        duck_s, duck = measure(lambda: duckdb_count(con, fmt, f"s3://{bucket}/{path}"), args.repeats)
-        spark_s, sparks = measure(lambda: spark_count(spark, categories, fmt, f"s3a://{bucket}/{path}"), args.repeats)
-        if duck != sparks:
-            problems.append(f"{scale} {fmt}: DuckDB {duck} != Spark {sparks}")
-        counts[(scale, fmt)] = duck
-        rows.append(
-            {"scale": scale, "format": fmt, "files": len(files), "bytes": sum(files.values()),
-             "models": sum(duck.values()), "duckdb_s": duck_s, "spark_s": spark_s}
+    with SEED.open(encoding="utf-8", newline="") as file:
+        seed = [(r["license"], r["category"], int(r["restrictiveness"])) for r in csv.DictReader(file)]
+
+    # Phase 1: DuckDB alone (Spark's JVM does not exist yet).
+    con = duckdb_connection()
+    prepare(s3, con, bucket, date, args.rebuild)
+    sizes = {(scale, fmt): objects(s3, bucket, prefix) for scale, fmt, prefix, _ in datasets}
+    con.execute("create table seed (license varchar, category varchar, restrictiveness integer)")
+    con.executemany("insert into seed values (?, ?, ?)", seed)
+    env = {
+        **resources(),
+        "duckdb": duckdb.__version__,
+        "duckdb_threads": con.execute("select current_setting('threads')").fetchone()[0],
+        "duckdb_memory_limit": con.execute("select current_setting('memory_limit')").fetchone()[0],
+        "snapshot": date,
+        "repeats": args.repeats,
+    }
+    print("phase 1/2: DuckDB", json.dumps(env), flush=True)
+    duck = {}
+    for scale, fmt, _, path in datasets:
+        duck[(scale, fmt)] = measure(f"DuckDB {scale} {fmt}", lambda: duckdb_count(con, fmt, f"s3://{bucket}/{path}"), args.repeats)
+    con.close()
+    env["duckdb_process_peak_mb"] = peak_rss_mb()  # Python + DuckDB, before Spark starts
+
+    # Phase 2: Spark alone.
+    start = time.perf_counter()
+    builder = SparkSession.builder.appName("benchmark")
+    for key, value in s3_settings().items():
+        builder = builder.config(key, value)
+    if args.spark_memory:
+        builder = builder.config("spark.driver.memory", args.spark_memory)
+    spark = builder.getOrCreate()
+    spark_startup = time.perf_counter() - start
+    spark.sparkContext.setLogLevel("WARN")
+    try:
+        jvm_pid = spark.sparkContext._jvm.java.lang.ProcessHandle.current().pid()
+    except Exception:
+        jvm_pid = None
+    env.update(
+        spark=spark.version,
+        spark_master=spark.sparkContext.master,
+        spark_parallelism=spark.sparkContext.defaultParallelism,
+        spark_driver_memory=spark.conf.get("spark.driver.memory", "default (1g)"),
+        spark_startup_s=round(spark_startup, 2),
+    )
+    print(f"phase 2/2: Spark {spark.version}, {env['spark_master']}, started in {spark_startup:.1f} s", flush=True)
+    categories = spark.createDataFrame(seed, "license string, category string, restrictiveness int")
+    sparks = {}
+    for scale, fmt, _, path in datasets:
+        sparks[(scale, fmt)] = measure(
+            f"Spark {scale} {fmt}", lambda: spark_count(spark, categories, fmt, f"s3a://{bucket}/{path}"), args.repeats
         )
+    env["spark_jvm_peak_mb"] = peak_rss_mb(jvm_pid) if jvm_pid else None
     spark.stop()
 
-    # The x100 copies hold every licence profile 100 times, whatever the format.
-    reference = counts[("x1", "json")]
-    for (scale, fmt), result in counts.items():
-        factor = COPIES if scale == "x100" else 1
-        if result != {k: v * factor for k, v in reference.items()}:
+    rows, problems = [], []
+    reference = duck[("x1", "json")][1]
+    for scale, fmt, _, _ in datasets:
+        (duck_s, duck_result), (spark_s, spark_result) = duck[(scale, fmt)], sparks[(scale, fmt)]
+        if duck_result != spark_result:
+            problems.append(f"{scale} {fmt}: DuckDB {duck_result} != Spark {spark_result}")
+        factor = COPIES if scale == "x100" else 1  # the x100 copies hold every licence profile 100 times
+        if duck_result != {k: v * factor for k, v in reference.items()}:
             problems.append(f"{scale} {fmt}: counts are not {factor} x the x1 JSON counts")
+        files = sizes[(scale, fmt)]
+        rows.append(
+            {"scale": scale, "format": fmt, "files": len(files), "bytes": sum(files.values()),
+             "models": sum(duck_result.values()), "duckdb_s": duck_s, "spark_s": spark_s}
+        )
 
     # Everything the evidence screenshot needs, in one block.
     print(f"\n=== benchmark, namespace {bucket}: {started:%Y-%m-%d %H:%M:%S} -> "
@@ -258,7 +293,8 @@ def main():
     for r in rows:
         print(f"{r['scale']:<6}{r['format']:<9}{r['files']:>6}{r['bytes'] / 1e6:>10.2f}{r['models']:>9}"
               f"{summary(r['duckdb_s']):>30}{summary(r['spark_s']):>30}")
-    print(f"\nSpark session start-up: {spark_startup:.2f} s (not included above).")
+    print(f"\nSpark start-up {spark_startup:.1f} s (not included above). Peak memory: Python+DuckDB "
+          f"{env['duckdb_process_peak_mb']} MB, Spark JVM {env['spark_jvm_peak_mb']} MB.")
 
     RESULTS.parent.mkdir(exist_ok=True)
     RESULTS.write_text(json.dumps({"environment": env, "measurements": rows}, indent=2), encoding="utf-8")

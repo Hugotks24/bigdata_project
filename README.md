@@ -14,15 +14,15 @@ ING5 APP Data/IA, groupe 2
 - **Nom :** métadonnées des modèles les plus téléchargés du Hugging Face Hub
 - **URL :** https://huggingface.co/api/models
 - **Licence :** aucune licence explicite pour les métadonnées de l'API ([conditions d'utilisation](https://huggingface.co/terms-of-service))
-- **Date de téléchargement :** 26 novembre 2026
-- **Taille :** 1 751 491 octets (1,75 Mo), 3 000 modèles en 3 fichiers JSON
+- **Date de téléchargement :** 30 novembre 2026 (14:23 UTC, par le Job Kubernetes)
+- **Taille :** 1 749 196 octets (1,75 Mo), 3 000 modèles en 3 fichiers JSON
 
 ## Problématique
 Parmi les 3 000 modèles du Hugging Face Hub les plus téléchargés sur 30 jours, quelle part a une licence permissive, restrictive ou absente ?
 Comment cette répartition varie-t-elle selon la tâche et l'année de création ?
 
 ## Chemins S3
-Namespace de référence (`<namespace>`, aussi le nom du bucket) : `user-h-tsangkingsang-ece`.
+Namespace de référence (`<namespace>`, aussi le nom du bucket) : `user-a-thoumyre-ece`. Les captures `evidence/01` à `05` viennent toutes de l'instantané du 30 novembre 2026.
 
 - Données brutes : `s3://<namespace>/hf-models/bronze/ingest_date=AAAA-MM-JJ/`
 - Données traitées : `s3://<namespace>/hf-models/silver/` et `s3://<namespace>/hf-models/gold/`

@@ -6,6 +6,9 @@ seeds:
     columns:
       - name: license
         data_tests: [unique, not_null]
+      - name: justification
+        description: Why this category, from the licence text. A new tag cannot be added without one.
+        data_tests: [not_null]
 
 models:
   - name: model_licenses

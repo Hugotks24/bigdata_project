@@ -6,5 +6,10 @@ model-paths: ["models"]
 seed-paths: ["seeds"]
 test-paths: ["tests"]
 
+seeds:
+  hf_models:
+    # Tiny table: always recreated, so adding a column never breaks an existing database.
+    +full_refresh: true
+
 flags:
   send_anonymous_usage_stats: false

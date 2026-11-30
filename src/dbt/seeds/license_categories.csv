@@ -1,31 +1,31 @@
-license,category,restrictiveness
-apache-2.0,permissive,1
-mit,permissive,1
-bsd-2-clause,permissive,1
-bsd-3-clause,permissive,1
-afl-3.0,permissive,1
-cc0-1.0,permissive,1
-cc-by-4.0,permissive,1
-cdla-permissive-2.0,permissive,1
-openmdw-1.0,permissive,1
-openmdw-1.1,permissive,1
-mpl-2.0,copyleft,2
-gpl-3.0,copyleft,2
-agpl-3.0,copyleft,2
-cc-by-sa-4.0,copyleft,2
-other,custom,3
-gemma,use_restricted,4
-llama2,use_restricted,4
-llama3,use_restricted,4
-llama3.1,use_restricted,4
-llama3.2,use_restricted,4
-llama3.3,use_restricted,4
-openrail,use_restricted,4
-openrail++,use_restricted,4
-creativeml-openrail-m,use_restricted,4
-bigscience-bloom-rail-1.0,use_restricted,4
-cc-by-nc-4.0,non_commercial,5
-cc-by-nc-sa-4.0,non_commercial,5
-cc-by-nc-nd-4.0,non_commercial,5
-apple-amlr,non_commercial,5
-unknown,missing,0
+license,category,restrictiveness,justification
+apache-2.0,permissive,1,"Tout usage, y compris commercial ; conserver la licence et les notices."
+mit,permissive,1,"Tout usage ; seule obligation : conserver la notice de copyright."
+bsd-2-clause,permissive,1,"Tout usage ; conserver la notice de copyright."
+bsd-3-clause,permissive,1,"Tout usage ; conserver la notice, ne pas utiliser le nom des auteurs pour promouvoir un dérivé."
+afl-3.0,permissive,1,"Academic Free License : tout usage, attribution seulement, pas de partage à l'identique."
+cc0-1.0,permissive,1,"Renonciation aux droits (domaine public) : aucune obligation."
+cc-by-4.0,permissive,1,"Tout usage, y compris commercial ; seule obligation : citer l'auteur."
+cdla-permissive-2.0,permissive,1,"Licence de données : tout usage ; conserver le texte de la licence."
+openmdw-1.0,permissive,1,"« deal in the Model Materials without restriction » ; seule condition : conserver l'accord et les notices."
+openmdw-1.1,permissive,1,"Identique à 1.0 sauf la clause de résiliation, étendue aux actions en droit d'auteur (v1.1, mai 2026)."
+mpl-2.0,copyleft,2,"Copyleft faible : les fichiers MPL modifiés restent sous MPL (art. 3.1), l'ensemble peut changer de licence (art. 3.3)."
+gpl-3.0,copyleft,2,"Copyleft fort : une œuvre dérivée distribuée doit rester sous GPL-3.0."
+agpl-3.0,copyleft,2,"GPL-3.0 étendue à l'usage en réseau : le code doit être fourni aux utilisateurs distants."
+cc-by-sa-4.0,copyleft,2,"Partage à l'identique (art. 3(b)) : une adaptation partagée garde BY-SA ; usage commercial permis."
+other,custom,3,"Licence propre à l'éditeur, conditions inconnues sans lire chaque texte ; rangée entre copyleft et restrictions d'usage."
+gemma,use_restricted,4,"Commercial non interdit, mais politique d'usages interdits ; Google peut restreindre l'usage « à distance » (art. 3.2)."
+llama2,use_restricted,4,"Politique d'usage acceptable, licence à demander au-delà de 700 M d'utilisateurs mensuels, interdit d'améliorer un autre LLM."
+llama3,use_restricted,4,"Comme llama2, plus « Built with Meta Llama 3 » affiché et nom des dérivés commençant par « Llama 3 »."
+llama3.1,use_restricted,4,"Seuil de 700 M, politique d'usage, « Built with Llama » ; l'interdiction d'améliorer un autre LLM disparaît."
+llama3.2,use_restricted,4,"Comme llama3.1, plus modèles multimodaux non concédés aux entreprises établies dans l'UE."
+llama3.3,use_restricted,4,"Comme llama3.1 ; la politique d'usage reprend l'exclusion UE des modèles multimodaux."
+openrail,use_restricted,4,"Famille RAIL : commercial non interdit, restrictions d'usage en annexe ; le texte exact dépend du modèle."
+openrail++,use_restricted,4,"OpenRAIL++-M : restrictions d'usage (annexe A), à reprendre dans toute licence d'un dérivé."
+creativeml-openrail-m,use_restricted,4,"OpenRAIL-M : restrictions d'usage (annexe A) ; le concédant peut restreindre l'usage à distance."
+bigscience-bloom-rail-1.0,use_restricted,4,"RAIL : restrictions d'usage (annexe A), dont signaler les textes générés automatiquement."
+cc-by-nc-4.0,non_commercial,5,"Clause NonCommercial : usage commercial interdit."
+cc-by-nc-sa-4.0,non_commercial,5,"NonCommercial, plus partage à l'identique."
+cc-by-nc-nd-4.0,non_commercial,5,"NonCommercial, plus interdiction de partager une version modifiée."
+apple-amlr,non_commercial,5,"« exclusively for Research Purposes », qui excluent « any commercial exploitation » ; dérivés limités à la recherche."
+unknown,missing,0,"L'auteur a déclaré « unknown » : aucune licence exploitable, traité comme un modèle sans tag."

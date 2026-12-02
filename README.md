@@ -30,7 +30,7 @@ Namespace de référence (`<namespace>`, aussi le nom du bucket) : `user-a-thoum
 - Copies pour les mesures (hors bronze) : `s3://<namespace>/hf-models/benchmark/`
 
 ## Reproduction
-Dans un terminal du service VSCode-pyspark sur Onyxia, à la racine du dépôt. Si l'envoi vers S3 renvoie `AccessDenied`, le bucket n'existe pas encore : ouvrir l'explorateur de fichiers d'Onyxia, qui le crée.
+Dans un terminal du service VSCode-pyspark sur Onyxia (mémoire : 3800 Mi maximum, 400 Mi garantis), à la racine du dépôt cloné dans `~/work`. VS Code demande le mot de passe du service : ligne `password` du bloc `security` dans « Valeurs de Helm » du service, pas celui du compte Onyxia. Si l'envoi vers S3 renvoie `AccessDenied`, le bucket n'existe pas encore : ouvrir l'explorateur de fichiers d'Onyxia, qui le crée.
 
 **1. Ingestion (bronze)**, depuis le terminal ou comme Job Kubernetes dans le namespace :
 
@@ -50,6 +50,7 @@ uv run src/ingest.py --upload-only --date AAAA-MM-JJ
 **2. Silver et gold**, construits et testés (licences : vue d'ensemble, par tâche, par année, sans l'auteur dominant) :
 
 ```bash
+mkdir -p data   # fichier de travail de dbt ; absent d'un clone neuf quand l'ingestion passe par le Job
 uv run --no-project --with dbt-duckdb==1.11.1 --with duckdb==2.0.1 \
   dbt build --project-dir src/dbt --profiles-dir src/dbt --target onyxia
 ```

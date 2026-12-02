@@ -69,4 +69,10 @@ pip install duckdb==2.0.1 boto3
 python src/benchmark.py
 ```
 
+**5. Figures du rapport** : catégories de licence par année de création et par tâche (au moins 40 modèles), lues dans gold avec DuckDB et écrites dans `data/figures/` :
+
+```bash
+uv run src/plots.py --target onyxia
+```
+
 Une nouvelle extraction donne des chiffres différents : les téléchargements du Hub évoluent chaque jour.

@@ -5,8 +5,9 @@
 """Report figures from the gold tables: licence categories by creation year and by task.
 
 Reads gold_license_by_year and gold_license_by_task (local data/ folder or S3) with
-DuckDB and writes two PNG files to data/figures/ (not committed). Both figures use
-the same colour and the same order for each licence category.
+DuckDB and writes two PNG files to data/figures/ (not committed), each with a CSV of
+the plotted shares for the report's text. Both figures use the same colour and the
+same order for each licence category.
 
 Run from the repository root:
     uv run src/plots.py --target onyxia   # gold on S3 (bucket = namespace)
@@ -14,6 +15,7 @@ Run from the repository root:
 """
 
 import argparse
+import csv
 import os
 import sys
 from pathlib import Path
@@ -141,7 +143,7 @@ def by_year(con, gold, snapshot):
                  fontsize=9.5, color=INK, loc="left", pad=16)
     fig.subplots_adjust(left=0.09, right=0.98, top=0.86, bottom=0.27)
     legend(fig)
-    return fig
+    return fig, rows
 
 
 def by_task(con, gold, snapshot):
@@ -158,7 +160,16 @@ def by_task(con, gold, snapshot):
                  f"instantané du {snapshot})", fontsize=9.5, color=INK, x=0.02, ha="left")
     fig.subplots_adjust(left=0.30, right=0.90, top=0.92, bottom=0.17)
     legend(fig)
-    return fig
+    return fig, rows
+
+
+def write_table(path, rows, group_name):
+    """The plotted numbers: one row per bar, the group size, then each share in percent."""
+    with path.open("w", encoding="utf-8", newline="") as file:
+        writer = csv.writer(file)
+        writer.writerow([group_name, "models", *CATEGORIES])
+        for group, size, by_cat in rows:
+            writer.writerow([group, size, *(f"{100 * by_cat.get(c, 0.0):.1f}" for c in CATEGORIES)])
 
 
 def main():
@@ -175,12 +186,14 @@ def main():
     print(f"gold: {gold} (snapshot {snapshot})")
 
     OUT.mkdir(parents=True, exist_ok=True)
-    for name, make in (("license_by_year", by_year), ("license_by_task", by_task)):
-        fig = make(con, gold, snapshot)
+    for name, make, group_name in (("license_by_year", by_year, "created_period"),
+                                   ("license_by_task", by_task, "task")):
+        fig, rows = make(con, gold, snapshot)
         path = OUT / f"{name}.png"
         fig.savefig(path, dpi=200)
         plt.close(fig)
-        print(f"wrote {path}")
+        write_table(path.with_suffix(".csv"), rows, group_name)
+        print(f"wrote {path} and {path.with_suffix('.csv').name}")
 
 
 if __name__ == "__main__":

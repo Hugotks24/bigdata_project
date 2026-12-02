@@ -76,4 +76,4 @@ python src/benchmark.py
 uv run src/plots.py --target onyxia
 ```
 
-Une nouvelle extraction donne des chiffres différents : les téléchargements du Hub évoluent chaque jour.
+Une nouvelle extraction donne des chiffres différents : les téléchargements du Hub évoluent chaque jour. Exécution de contrôle (`evidence/07`, namespace `user-c-gourhant-ece`, 2 décembre 2026, depuis ce README seul) : vérification Spark OK, au plus 0,27 point d'écart par catégorie avec la référence.

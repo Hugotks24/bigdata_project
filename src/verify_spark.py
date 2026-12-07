@@ -1,7 +1,7 @@
 """Independent check of the gold licence overview with Spark.
 
-Recounts the models per licence category straight from the bronze API pages
-(not from silver, not with dbt) and compares the counts with
+Recounts the models and their 30-day downloads per licence category straight from
+the bronze API pages (not from silver, not with dbt) and compares both with
 gold_license_overview.parquet. Exits with code 1 if anything differs.
 
 Run from the repository root:
@@ -59,7 +59,7 @@ def s3_settings():
 
 
 def recount(spark, bronze):
-    """Count the models per licence category from the latest bronze snapshot."""
+    """Count the models and sum their downloads per licence category, from the latest bronze snapshot."""
     pages = (
         spark.read.schema(BRONZE_SCHEMA)
         .option("multiLine", True)  # each page is one JSON array, not one object per line
@@ -99,13 +99,13 @@ def recount(spark, bronze):
 
     # No licence tag at all: "missing".
     counts = (
-        models.select("id")
+        models.select("id", "downloads")
         .join(per_model, "id", "left")
         .fillna({"category": "missing"})
         .groupBy("category")
-        .count()
+        .agg(F.count("*").alias("models"), F.sum("downloads").alias("downloads"))
     )
-    return str(latest), {r["category"]: r["count"] for r in counts.collect()}
+    return str(latest), {r["category"]: (r["models"], int(r["downloads"])) for r in counts.collect()}
 
 
 def main():
@@ -127,19 +127,22 @@ def main():
     print(f"gold:   {gold_path}\n")
 
     gold = spark.read.parquet(gold_path).collect()
-    gold_counts = {r["license_category"]: r["models"] for r in gold}
+    gold_counts = {r["license_category"]: (r["models"], int(r["downloads_30d"])) for r in gold}
     gold_dates = {str(r["ingest_date"]) for r in gold}
 
     ok = gold_dates == {snapshot}
     if not ok:
         print(f"MISMATCH: gold was built from ingest_date {sorted(gold_dates)}, bronze latest is {snapshot}")
 
-    print(f"{'category':<16}{'spark':>8}{'gold':>8}")
+    # Models and 30-day downloads per category: the downloads back the report's download shares.
+    print(f"{'category':<16}{'spark':>7}{'gold':>7}{'spark downloads':>17}{'gold downloads':>17}")
     for category in sorted(set(spark_counts) | set(gold_counts)):
-        mine, theirs = spark_counts.get(category, 0), gold_counts.get(category, 0)
+        mine, theirs = spark_counts.get(category, (0, 0)), gold_counts.get(category, (0, 0))
         ok &= mine == theirs
-        print(f"{category:<16}{mine:>8}{theirs:>8}{'' if mine == theirs else '  <- differs'}")
-    print(f"{'total':<16}{sum(spark_counts.values()):>8}{sum(gold_counts.values()):>8}\n")
+        print(f"{category:<16}{mine[0]:>7}{theirs[0]:>7}{mine[1]:>17}{theirs[1]:>17}"
+              f"{'' if mine == theirs else '  <- differs'}")
+    totals = [sum(v[i] for v in counts.values()) for counts in (spark_counts, gold_counts) for i in (0, 1)]
+    print(f"{'total':<16}{totals[0]:>7}{totals[2]:>7}{totals[1]:>17}{totals[3]:>17}\n")
 
     spark.stop()
     print("OK: Spark and gold agree." if ok else "FAILED: Spark and gold disagree.")

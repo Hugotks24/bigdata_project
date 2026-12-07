@@ -39,17 +39,45 @@ PREFIX = "hf-models/bronze"
 RAW_DIR = Path(__file__).resolve().parent.parent / "data" / "raw"
 
 
+ATTEMPTS = 5
+RETRYABLE_HTTP = (429, 500, 502, 503, 504)
+MAX_WAIT = 300  # the Hub's rate-limit window is 5 minutes
+
+
+def wait_seconds(headers, attempt):
+    """Seconds to wait before the next attempt.
+
+    What the server asks for when it says so (Retry-After, or the t= field of the
+    Hub's RateLimit header: seconds until the window resets), else 30 s, 60 s, ...
+    """
+    if headers is not None:
+        retry_after = headers.get("Retry-After", "").strip()
+        if retry_after.isdigit():
+            return min(int(retry_after), MAX_WAIT)
+        match = re.search(r";\s*t=(\d+)", headers.get("RateLimit", ""))
+        if match:
+            return min(int(match.group(1)), MAX_WAIT)
+    return 30 * (attempt + 1)
+
+
 def get(url):
-    """Return (body, headers), waiting and retrying when the API rate-limits."""
+    """Return (body, headers), retrying on rate limits, server errors and network failures."""
     request = urllib.request.Request(url, headers={"User-Agent": "student-data-pipeline"})
-    for attempt in range(5):
+    for attempt in range(ATTEMPTS):
+        last = attempt == ATTEMPTS - 1
         try:
             with urllib.request.urlopen(request, timeout=60) as response:
                 return response.read(), response.headers
-        except urllib.error.HTTPError as error:
-            if error.code not in (429, 500, 502, 503) or attempt == 4:
+        except urllib.error.HTTPError as error:  # subclass of URLError: caught first
+            if error.code not in RETRYABLE_HTTP or last:
                 raise
-            time.sleep(30 * (attempt + 1))
+            delay, reason = wait_seconds(error.headers, attempt), f"HTTP {error.code}"
+        except (urllib.error.URLError, TimeoutError, ConnectionError) as error:
+            if last:
+                raise
+            delay, reason = wait_seconds(None, attempt), f"network error ({error})"
+        print(f"{reason}: retrying in {delay} s ({attempt + 2}/{ATTEMPTS})", file=sys.stderr)
+        time.sleep(delay)
 
 
 def next_page(headers):
@@ -99,11 +127,11 @@ def fetch(folder, pages):
 
 
 def upload(folder, date):
-    import boto3
-
     manifest = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
     if not MIN_BYTES <= manifest["bytes"] <= MAX_BYTES:
         sys.exit(f"Raw size {manifest['bytes']:,} bytes is outside 1-5 MB: adjust --pages.")
+
+    import boto3  # only needed once the snapshot is known to be uploadable
 
     endpoint = os.environ.get("S3_ENDPOINT_URL") or os.environ.get("AWS_ENDPOINT_URL")
     if not endpoint and os.environ.get("AWS_S3_ENDPOINT"):
